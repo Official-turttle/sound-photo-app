@@ -90,7 +90,7 @@ class CaptureState extends Equatable {
   });
 
   final String? photoPath;
-  final String? audioPath;
+  final String? audioPath; // temp audio path (image_picker / recorder)
   final String? videoPath; // temp video path (image_picker)
   final int audioDurationMs;
   final CaptureStatus status;
@@ -314,9 +314,12 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     emit(state.copyWith(status: CaptureStatus.saving, clearFailure: true));
 
     try {
+      // Build save parameters — audioPath may be empty if no audio recorded.
+      final saveAudioPath = state.audioPath ?? '';
+
       final memory = await repository.save(
         photoPath: state.photoPath!,
-        audioPath: state.audioPath ?? '',
+        audioPath: saveAudioPath,
         audioDurationMs: state.audioDurationMs,
         videoPath: state.videoPath,
         qrPayload: 'pending', // placeholder; real ID generated on save
@@ -325,16 +328,18 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
       // Generate QR with the real memory ID
       final qrPayload = 'soundphoto://memory/${memory.id}';
       final qrFileName = 'qr_${memory.id}.png';
-      // Save QR into the memory folder
+
+      // Save QR into the memory folder (not a separate cache)
+      final memoryDir = Directory(memory.folderPath(await repository.basePath));
+      await memoryDir.create(recursive: true);
       final qrPath = await qrGenerator.generate(
         payload: qrPayload,
         fileName: qrFileName,
+        outputDir: memoryDir.path,
       );
 
       // Update the memory record with QR info (rewrite meta.json)
-      // We re-save metadata with qrPayload and qrFileName by re-writing meta.json
-      final base = await repository.basePath;
-      final metaFile = File('${memory.folderPath(base)}/meta.json');
+      final metaFile = File('${memoryDir.path}/meta.json');
       final updated = memory.copyWith(
         qrPayload: qrPayload,
         qrFileName: qrFileName,
@@ -365,4 +370,3 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     emit(const CaptureState());
   }
 }
-

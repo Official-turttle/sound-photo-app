@@ -5,7 +5,8 @@ import 'package:image_picker/image_picker.dart';
 
 /// Scans QR codes using google_ml_kit barcode scanner.
 ///
-/// Captures an image from the camera, then detects barcodes/QR codes in it.
+/// Supports scanning from the camera (live) and from an image picked
+/// from the device library.
 class QrScannerService {
   QrScannerService([this._picker]);
 
@@ -16,25 +17,45 @@ class QrScannerService {
   /// Scan once using the camera: capture a photo, then detect QR codes.
   ///
   /// Returns the raw QR content, or null if cancelled/no code found.
-  Future<String?> scan() async {
+  Future<String?> scanFromCamera() async {
     try {
       final picked = await picker.pickImage(
         source: ImageSource.camera,
         imageQuality: 85,
       );
-      if (picked == null) return null;
-
-      final inputImage = InputImage.fromFile(File(picked.path));
-      final barcodeScanner = GoogleMlKit.vision.barcodeScanner();
-      final barcodes = await barcodeScanner.processImage(inputImage);
-      await barcodeScanner.close();
-
-      if (barcodes.isNotEmpty) {
-        return barcodes.first.rawValue;
-      }
-      return null;
+      return await detectQrFromFileAsync(picked?.path);
     } on Exception catch (_) {
       return null;
     }
+  }
+
+  /// Scan a QR code from an image picked from the device library.
+  ///
+  /// Returns the raw QR content, or null if cancelled/no code found.
+  Future<String?> scanFromLibrary() async {
+    try {
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      return await detectQrFromFileAsync(picked?.path);
+    } on Exception catch (_) {
+      return null;
+    }
+  }
+
+  /// Async version: detect QR codes from an image file path.
+  Future<String?> detectQrFromFileAsync(String? path) async {
+    if (path == null) return null;
+
+    final inputImage = InputImage.fromFile(File(path));
+    final barcodeScanner = GoogleMlKit.vision.barcodeScanner();
+    final barcodes = await barcodeScanner.processImage(inputImage);
+    await barcodeScanner.close();
+
+    if (barcodes.isNotEmpty) {
+      return barcodes.first.rawValue;
+    }
+    return null;
   }
 }

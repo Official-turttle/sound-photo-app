@@ -9,15 +9,21 @@ class QrGeneratorService {
   QrGeneratorService();
 
   /// Generate a QR code image file for [payload] and return its path.
+  ///
+  /// If [outputDir] is provided, the QR is saved there (e.g. inside a memory
+  /// folder). Otherwise it goes to the app's qr_cache directory.
   Future<String> generate({
     required String payload,
     required String fileName,
+    String? outputDir,
   }) async {
-    final dir = await getApplicationDocumentsDirectory();
-    final qrDir = Directory('${dir.path}/memories/qr_cache');
-    await qrDir.create(recursive: true);
+    final dir = outputDir != null
+        ? Directory(outputDir)
+        : Directory('${(await getApplicationDocumentsDirectory()).path}/memories/qr_cache');
 
-    final file = File('${qrDir.path}/$fileName');
+    await dir.create(recursive: true);
+
+    final file = File('${dir.path}/$fileName');
 
     final qrImage = await QrPainter(
       data: payload,

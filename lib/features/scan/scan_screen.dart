@@ -67,9 +67,9 @@ class _ScanScreenState extends State<ScanScreen> {
                         color: Colors.white30,
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        'Tap "Scan" to open the camera',
-                        style: TextStyle(color: Colors.white70),
+                      Text(
+                        _isScanning ? 'Scanning...' : 'Tap "Camera" or "Library" to scan',
+                        style: const TextStyle(color: Colors.white70),
                       ),
                     ],
                   ),
@@ -82,7 +82,7 @@ class _ScanScreenState extends State<ScanScreen> {
                 color: Colors.black,
                 child: const Center(
                   child: Text(
-                    'Point camera at a QR code',
+                    'Point camera at a QR code, or pick from library',
                     style: TextStyle(color: Colors.white70),
                   ),
                 ),
@@ -90,35 +90,41 @@ class _ScanScreenState extends State<ScanScreen> {
             ),
           ],
         ),
-        floatingActionButton: BlocBuilder<ScanBloc, ScanState>(
-          builder: (context, state) {
-            final hasQr = state.qrPath != null &&
-                state.qrPath != '' &&
-                File(state.qrPath!).existsSync();
-            return FloatingActionButton.extended(
-              onPressed: _isScanning ? null : _scanQr,
+        floatingActionButton: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            FloatingActionButton.extended(
+              onPressed: _isScanning ? null : _scanFromCamera,
               icon: _isScanning
                   ? const SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.qr_code_scanner),
-              label: Text(_isScanning ? 'Scanning...' : 'Scan QR'),
-            );
-          },
+                  : const Icon(Icons.camera_alt),
+              label: const Text('Camera'),
+              heroTag: 'scan_camera',
+              backgroundColor: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(height: 12),
+            FloatingActionButton.extended(
+              onPressed: _isScanning ? null : _scanFromLibrary,
+              icon: const Icon(Icons.photo_library),
+              label: const Text('Library'),
+              heroTag: 'scan_library',
+              backgroundColor: Colors.grey.shade700,
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Future<void> _scanQr() async {
+  Future<void> _scanFromCamera() async {
     setState(() => _isScanning = true);
     try {
-      final code = await _scanner.scan();
-      if (mounted) {
-        setState(() => _isScanning = false);
-      }
+      final code = await _scanner.scanFromCamera();
+      if (mounted) setState(() => _isScanning = false);
       if (code != null && code.isNotEmpty && mounted) {
         context.read<ScanBloc>().add(QrScanned(code));
       }
@@ -126,7 +132,29 @@ class _ScanScreenState extends State<ScanScreen> {
       if (mounted) {
         setState(() => _isScanning = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Scan failed: $e')),
+          SnackBar(content: Text('Camera scan failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _scanFromLibrary() async {
+    setState(() => _isScanning = true);
+    try {
+      final code = await _scanner.scanFromLibrary();
+      if (mounted) setState(() => _isScanning = false);
+      if (code != null && code.isNotEmpty && mounted) {
+        context.read<ScanBloc>().add(QrScanned(code));
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No QR code found in the selected image.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isScanning = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Library scan failed: $e')),
         );
       }
     }
@@ -222,7 +250,7 @@ class _PlaybackScreenViewState extends State<PlaybackScreenView> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      if (state.isVideo && memory.videoFileName != null)
+                      if (state.isMemoryVideo && memory.videoFileName != null)
                         SizedBox(
                           height: 300,
                           width: double.infinity,
