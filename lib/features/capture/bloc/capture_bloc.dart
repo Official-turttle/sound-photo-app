@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 
+import '../../../data/memory.dart';
 import '../../../data/memory_repository.dart';
 import '../../../services/audio_recorder_service.dart';
 import '../../../services/photo_service.dart';
+import '../../../services/qr_generator_service.dart';
 
 // ---------- Events ----------
 
@@ -29,16 +33,26 @@ class PhotoPicked extends CaptureEvent {
   List<Object?> get props => [path];
 }
 
+class PickVideoPressed extends CaptureEvent {
+  const PickVideoPressed();
+}
+
+class VideoPicked extends CaptureEvent {
+  final String path;
+  const VideoPicked({required this.path});
+  @override
+  List<Object?> get props => [path];
+}
+
 class RecordingStarted extends CaptureEvent {
-  const RecordingStarted();
+  final Duration maxDuration;
+  const RecordingStarted({this.maxDuration = const Duration(seconds: 3)});
+  @override
+  List<Object?> get props => [maxDuration];
 }
 
 class RecordingStopped extends CaptureEvent {
-  final String path;
-  final int durationMs;
-  const RecordingStopped({required this.path, required this.durationMs});
-  @override
-  List<Object?> get props => [path, durationMs];
+  const RecordingStopped();
 }
 
 class PlaybackPressed extends CaptureEvent {
@@ -66,37 +80,56 @@ class CaptureState extends Equatable {
   const CaptureState({
     this.photoPath,
     this.audioPath,
+    this.videoPath,
     this.audioDurationMs = 0,
     this.status = CaptureStatus.initial,
     this.failureMessage,
+    this.memory,
+    this.qrPath,
+    this.qrPayload,
   });
 
   final String? photoPath;
   final String? audioPath;
+  final String? videoPath; // temp video path (image_picker)
   final int audioDurationMs;
   final CaptureStatus status;
   final String? failureMessage;
+  final Memory? memory; // saved memory
+  final String? qrPath; // generated QR image path
+  final String? qrPayload; // QR payload string
 
   bool get hasPhoto => photoPath != null && photoPath!.isNotEmpty;
   bool get hasAudio => audioPath != null && audioPath!.isNotEmpty;
-  bool get canSave => hasPhoto && hasAudio;
+  bool get hasVideo => videoPath != null && videoPath!.isNotEmpty;
+  /// Save requires a photo AND at least one of audio or video.
+  bool get canSave => hasPhoto && (hasAudio || hasVideo);
 
   CaptureState copyWith({
     String? photoPath,
     bool clearPhoto = false,
     String? audioPath,
     bool clearAudio = false,
+    String? videoPath,
+    bool clearVideo = false,
     int? audioDurationMs,
     CaptureStatus? status,
     String? failureMessage,
     bool clearFailure = false,
+    Memory? memory,
+    String? qrPath,
+    String? qrPayload,
   }) {
     return CaptureState(
       photoPath: clearPhoto ? null : (photoPath ?? this.photoPath),
       audioPath: clearAudio ? null : (audioPath ?? this.audioPath),
+      videoPath: clearVideo ? null : (videoPath ?? this.videoPath),
       audioDurationMs: audioDurationMs ?? this.audioDurationMs,
       status: status ?? this.status,
       failureMessage: clearFailure ? null : (failureMessage ?? this.failureMessage),
+      memory: memory ?? this.memory,
+      qrPath: qrPath ?? this.qrPath,
+      qrPayload: qrPayload ?? this.qrPayload,
     );
   }
 
@@ -104,9 +137,13 @@ class CaptureState extends Equatable {
   List<Object?> get props => [
         photoPath,
         audioPath,
+        videoPath,
         audioDurationMs,
         status,
         failureMessage,
+        memory,
+        qrPath,
+        qrPayload,
       ];
 }
 
@@ -127,9 +164,12 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     required this.photoService,
     required this.audioRecorderService,
     required this.repository,
+    required this.qrGenerator,
   }) : super(const CaptureState()) {
     on<PickPhotoPressed>(_onPickPhotoPressed);
     on<PhotoPicked>(_onPhotoPicked);
+    on<PickVideoPressed>(_onPickVideoPressed);
+    on<VideoPicked>(_onVideoPicked);
     on<RecordingStarted>(_onRecordingStarted);
     on<RecordingStopped>(_onRecordingStopped);
     on<PlaybackPressed>(_onPlaybackPressed);
@@ -140,6 +180,15 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
   final PhotoService photoService;
   final AudioRecorderService audioRecorderService;
   final MemoryRepository repository;
+  final QrGeneratorService qrGenerator;
+
+  Timer? _recordingTimer;
+
+  @override
+  Future<void> close() {
+    _recordingTimer?.cancel();
+    return audioRecorderService.dispose().then((_) => super.close());
+  }
 
   Future<void> _onPickPhotoPressed(
     PickPhotoPressed event,
@@ -162,7 +211,28 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
   ) async {
     emit(state.copyWith(
       photoPath: event.path,
-      status: CaptureStatus.ready,
+      status: state.hasAudio || state.hasVideo ? CaptureStatus.ready : CaptureStatus.initial,
+      clearFailure: true,
+    ));
+  }
+
+  Future<void> _onPickVideoPressed(
+    PickVideoPressed event,
+    Emitter<CaptureState> emit,
+  ) async {
+    emit(state.copyWith(status: CaptureStatus.selectingPhoto, clearFailure: true));
+    final picked = await photoService.pickVideo();
+    if (picked == null) return;
+    add(VideoPicked(path: picked.path));
+  }
+
+  Future<void> _onVideoPicked(
+    VideoPicked event,
+    Emitter<CaptureState> emit,
+  ) async {
+    emit(state.copyWith(
+      videoPath: event.path,
+      status: state.hasPhoto ? CaptureStatus.ready : CaptureStatus.initial,
       clearFailure: true,
     ));
   }
@@ -171,6 +241,8 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     RecordingStarted event,
     Emitter<CaptureState> emit,
   ) async {
+    _recordingTimer?.cancel();
+
     final hasMic = await audioRecorderService.hasPermission();
     if (!hasMic) {
       final granted = await audioRecorderService.requestPermission();
@@ -184,7 +256,10 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     }
 
     try {
-      await audioRecorderService.startRecording();
+      await audioRecorderService.startRecording(maxDuration: event.maxDuration);
+      _recordingTimer = Timer(event.maxDuration, () {
+        add(RecordingStopped());
+      });
       emit(state.copyWith(status: CaptureStatus.recording, clearFailure: true));
     } catch (e) {
       emit(state.copyWith(
@@ -198,19 +273,30 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     RecordingStopped event,
     Emitter<CaptureState> emit,
   ) async {
-    emit(state.copyWith(
-      audioPath: event.path,
-      audioDurationMs: event.durationMs,
-      status: state.hasPhoto ? CaptureStatus.ready : CaptureStatus.initial,
-      clearFailure: true,
-    ));
+    _recordingTimer?.cancel();
+    _recordingTimer = null;
+
+    try {
+      final result = await audioRecorderService.stopRecording();
+      emit(state.copyWith(
+        audioPath: result.path,
+        audioDurationMs: result.durationMs,
+        status: state.hasPhoto ? CaptureStatus.ready : CaptureStatus.initial,
+        clearFailure: true,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        status: CaptureStatus.failure,
+        failureMessage: 'Failed to stop recording: $e',
+      ));
+    }
   }
 
   Future<void> _onPlaybackPressed(
     PlaybackPressed event,
     Emitter<CaptureState> emit,
   ) async {
-    // Playback is handled by the playback service via the UI.
+    // Playback handled via UI playback service.
   }
 
   Future<void> _onSavePressed(
@@ -220,7 +306,7 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     if (!state.canSave) {
       emit(state.copyWith(
         status: CaptureStatus.failure,
-        failureMessage: 'Please select a photo and record audio before saving.',
+        failureMessage: 'Please select a photo and record audio or video before saving.',
       ));
       return;
     }
@@ -228,17 +314,39 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     emit(state.copyWith(status: CaptureStatus.saving, clearFailure: true));
 
     try {
-      // Use a placeholder QR payload; the real memory ID is generated on save.
-      // The QR will be regenerated with the correct ID in the UI after save.
-      final tempId = DateTime.now().millisecondsSinceEpoch.toString();
-      await repository.save(
+      final memory = await repository.save(
         photoPath: state.photoPath!,
-        audioPath: state.audioPath!,
+        audioPath: state.audioPath ?? '',
         audioDurationMs: state.audioDurationMs,
-        qrPayload: 'soundphoto://memory/$tempId',
+        videoPath: state.videoPath,
+        qrPayload: 'pending', // placeholder; real ID generated on save
       );
 
-      emit(state.copyWith(status: CaptureStatus.saved));
+      // Generate QR with the real memory ID
+      final qrPayload = 'soundphoto://memory/${memory.id}';
+      final qrFileName = 'qr_${memory.id}.png';
+      // Save QR into the memory folder
+      final qrPath = await qrGenerator.generate(
+        payload: qrPayload,
+        fileName: qrFileName,
+      );
+
+      // Update the memory record with QR info (rewrite meta.json)
+      // We re-save metadata with qrPayload and qrFileName by re-writing meta.json
+      final base = await repository.basePath;
+      final metaFile = File('${memory.folderPath(base)}/meta.json');
+      final updated = memory.copyWith(
+        qrPayload: qrPayload,
+        qrFileName: qrFileName,
+      );
+      await metaFile.writeAsString(jsonEncode(updated.toJson()));
+
+      emit(state.copyWith(
+        status: CaptureStatus.saved,
+        memory: updated,
+        qrPath: qrPath,
+        qrPayload: qrPayload,
+      ));
     } catch (e) {
       emit(state.copyWith(
         status: CaptureStatus.failure,
@@ -251,12 +359,10 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     CaptureReset event,
     Emitter<CaptureState> emit,
   ) async {
+    _recordingTimer?.cancel();
+    _recordingTimer = null;
     await audioRecorderService.cancelRecording();
     emit(const CaptureState());
   }
-
-  @override
-  Future<void> close() {
-    return audioRecorderService.dispose().then((_) => super.close());
-  }
 }
+

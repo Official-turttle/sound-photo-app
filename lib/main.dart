@@ -32,6 +32,7 @@ class SoundPhotoApp extends StatelessWidget {
             photoService: PhotoService(ImagePicker()),
             audioRecorderService: AudioRecorderService(),
             repository: LocalMemoryRepository(),
+            qrGenerator: QrGeneratorService(),
           ),
         ),
         BlocProvider(

@@ -50,6 +50,30 @@ class Memory extends Equatable {
           ? '$folderPath(baseDocumentsPath)/$qrFileName'
           : null;
 
+  Memory copyWith({
+    String? id,
+    DateTime? createdAt,
+    String? photoFileName,
+    String? audioFileName,
+    String? videoFileName,
+    int? audioDurationMs,
+    int? schemaVersion,
+    String? qrPayload,
+    String? qrFileName,
+  }) {
+    return Memory(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      photoFileName: photoFileName ?? this.photoFileName,
+      audioFileName: audioFileName ?? this.audioFileName,
+      videoFileName: videoFileName ?? this.videoFileName,
+      audioDurationMs: audioDurationMs ?? this.audioDurationMs,
+      schemaVersion: schemaVersion ?? this.schemaVersion,
+      qrPayload: qrPayload ?? this.qrPayload,
+      qrFileName: qrFileName ?? this.qrFileName,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'createdAt': createdAt.toIso8601String(),

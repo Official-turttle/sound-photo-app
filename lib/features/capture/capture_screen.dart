@@ -2,9 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:image_picker/image_picker.dart';
 
-import '../../services/audio_player_service.dart';
-import '../../services/video_player_service.dart';
 import '../../services/photo_service.dart';
 import 'bloc/capture_bloc.dart';
 
@@ -16,23 +15,6 @@ class CaptureScreen extends StatefulWidget {
 }
 
 class _CaptureScreenState extends State<CaptureScreen> {
-  late final AudioPlayerService _audioPlayer;
-  late final VideoPlayerService _videoPlayer;
-
-  @override
-  void initState() {
-    super.initState();
-    _audioPlayer = AudioPlayerService();
-    _videoPlayer = VideoPlayerService();
-  }
-
-  @override
-  void dispose() {
-    _audioPlayer.dispose();
-    _videoPlayer.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     return BlocListener<CaptureBloc, CaptureState>(
@@ -44,7 +26,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
         }
         if (state.status == CaptureStatus.saved) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Memory saved!')),
+            const SnackBar(content: Text('Memory saved! QR code generated.')),
           );
         }
       },
@@ -62,12 +44,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Photo + voice (and optional video)',
+                    'Photo + voice (optional video)',
                     style: TextStyle(color: Colors.grey),
                   ),
                   const SizedBox(height: 32),
 
-                  // Photo preview (shows the temp file from image_picker)
+                  // Photo preview
                   if (state.hasPhoto)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(16),
@@ -98,11 +80,13 @@ class _CaptureScreenState extends State<CaptureScreen> {
                     ),
                   const SizedBox(height: 16),
 
+                  // Photo + Video selection
                   Row(
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: state.status == CaptureStatus.saving
+                          onPressed: state.status == CaptureStatus.saving ||
+                                  state.status == CaptureStatus.recording
                               ? null
                               : () => context.read<CaptureBloc>().add(
                                     const PickPhotoPressed(
@@ -110,13 +94,14 @@ class _CaptureScreenState extends State<CaptureScreen> {
                                     ),
                                   ),
                           icon: const Icon(Icons.camera),
-                          label: const Text('Camera'),
+                          label: const Text('Photo'),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: state.status == CaptureStatus.saving
+                          onPressed: state.status == CaptureStatus.saving ||
+                                  state.status == CaptureStatus.recording
                               ? null
                               : () => context.read<CaptureBloc>().add(
                                     const PickPhotoPressed(
@@ -127,24 +112,61 @@ class _CaptureScreenState extends State<CaptureScreen> {
                           label: const Text('Gallery'),
                         ),
                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: state.status == CaptureStatus.saving ||
+                                  state.status == CaptureStatus.recording
+                              ? null
+                              : () => context.read<CaptureBloc>().add(
+                                    const PickVideoPressed(),
+                                  ),
+                          icon: const Icon(Icons.videocam),
+                          label: const Text('Video'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.purple,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  if (state.hasVideo)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.videocam, size: 20, color: Colors.purple),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Video selected',
+                              style: const TextStyle(color: Colors.purple),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   const SizedBox(height: 24),
 
                   // Recording controls
                   if (state.status == CaptureStatus.recording) ...[
-                    Container(
-                      width: 72,
-                      height: 72,
-                      decoration: const BoxDecoration(
-                        color: Colors.red,
-                        shape: BoxShape.circle,
+                    GestureDetector(
+                      onTap: () =>
+                          context.read<CaptureBloc>().add(const RecordingStopped()),
+                      child: Container(
+                        width: 72,
+                        height: 72,
+                        decoration: const BoxDecoration(
+                          color: Colors.red,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.stop, color: Colors.white, size: 32),
                       ),
-                      child: const Icon(Icons.stop, color: Colors.white, size: 32),
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Recording...',
+                      'Recording... (auto-stops at 3s)',
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             color: Colors.red,
                             fontWeight: FontWeight.bold,
@@ -208,10 +230,60 @@ class _CaptureScreenState extends State<CaptureScreen> {
                   const SizedBox(height: 16),
                   if (!state.canSave)
                     const Text(
-                      'Select a photo and record audio to enable saving.',
+                      'Select a photo and record audio or video to enable saving.',
                       style: TextStyle(color: Colors.grey, fontSize: 13),
                     ),
                   const SizedBox(height: 32),
+
+                  // QR code display after save
+                  if (state.status == CaptureStatus.saved &&
+                      state.qrPath != null &&
+                      File(state.qrPath!).existsSync()) ...[
+                    const Divider(),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Your QR Code',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      width: 220,
+                      height: 220,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Image.file(File(state.qrPath!)),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Scan this QR to play the memory',
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+                    ),
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      state.qrPayload ?? '',
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () =>
+                                context.read<CaptureBloc>().add(const CaptureReset()),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Create Another'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             );
