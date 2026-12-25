@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../data/memory.dart';
 import '../../services/audio_player_service.dart';
@@ -95,58 +96,179 @@ class _GalleryScreenState extends State<GalleryScreen> {
                       final photoPath =
                           '$_basePath/memories/${memory.id}/${memory.photoFileName}';
 
-                      return Dismissible(
-                        key: ValueKey(memory.id),
-                        background: Container(
-                          color: Colors.red,
-                          alignment: Alignment.centerRight,
-                          padding: const EdgeInsets.only(right: 20),
-                          child: const Icon(Icons.delete, color: Colors.white),
-                        ),
-                        onDismissed: (_) {
-                          context.read<GalleryBloc>().add(MemoryDeleted(memory.id));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Deleted ${memory.id.substring(0, 8)}')),
-                          );
-                        },
-                        child: ListTile(
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.file(
-                              File(photoPath),
-                              width: 56,
-                              height: 56,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const Icon(Icons.broken_image),
-                            ),
-                          ),
-                          title: Text('Memory ${memory.id.substring(0, 8)}'),
-                          subtitle: Text(
-                            '${_formatDate(memory.createdAt)} • ${memory.audioDurationMs} ms audio${memory.videoFileName != null ? ' • video' : ''}',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => BlocProvider(
-                                  create: (_) => PlaybackBloc(
-                                    audioPlayer: AudioPlayerService(),
-                                    videoPlayer: VideoPlayerService(),
-                                  )..add(PlaybackLoadMemory(memory)),
-                                  child: PlaybackScreenView(memory: memory),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                      return GalleryMemoryTile(
+                        memory: memory,
+                        photoPath: photoPath,
+                        basePath: _basePath!,
                       );
                     },
                   ),
                 );
               },
             ),
+    );
+  }
+}
+
+/// A single gallery item with press-and-hold to animate (play video).
+class GalleryMemoryTile extends StatefulWidget {
+  final Memory memory;
+  final String photoPath;
+  final String basePath;
+
+  const GalleryMemoryTile({
+    super.key,
+    required this.memory,
+    required this.photoPath,
+    required this.basePath,
+  });
+
+  @override
+  State<GalleryMemoryTile> createState() => _GalleryMemoryTileState();
+}
+
+class _GalleryMemoryTileState extends State<GalleryMemoryTile> {
+  bool _isAnimating = false;
+  late final VideoPlayerService _videoPlayer;
+  late final AudioPlayerService _audioPlayer;
+
+  bool get hasMotion => widget.memory.videoFileName != null &&
+      widget.memory.videoFileName!.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _videoPlayer = VideoPlayerService();
+    _audioPlayer = AudioPlayerService();
+  }
+
+  @override
+  void dispose() {
+    _videoPlayer.dispose();
+    _audioPlayer.dispose();
+    super.dispose();
+  }
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    if (!hasMotion) return;
+    setState(() => _isAnimating = true);
+    _playMotion();
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    setState(() => _isAnimating = false);
+    _stopMotion();
+  }
+
+  void _onLongPressCancel() {
+    setState(() => _isAnimating = false);
+    _stopMotion();
+  }
+
+  Future<void> _playMotion() async {
+    final videoPath = widget.memory.videoPath(widget.basePath);
+    if (videoPath == null) return;
+    try {
+      await _videoPlayer.load(videoPath);
+      await _audioPlayer.load(widget.memory.audioPath(widget.basePath));
+      await _videoPlayer.play();
+      await _audioPlayer.play();
+    } catch (_) {
+      // ignore playback errors in tile preview
+    }
+  }
+
+  Future<void> _stopMotion() async {
+    await _videoPlayer.stop();
+    await _audioPlayer.stop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDeleted = widget.memory.id.isEmpty;
+    return Dismissible(
+      key: ValueKey(widget.memory.id),
+      background: Container(
+        color: Colors.red,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: const Icon(Icons.delete, color: Colors.white),
+      ),
+      onDismissed: (_) {
+        context.read<GalleryBloc>().add(MemoryDeleted(widget.memory.id));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Deleted ${widget.memory.id.substring(0, 8)}')),
+        );
+      },
+      child: GestureDetector(
+        onLongPressStart: _onLongPressStart,
+        onLongPressEnd: _onLongPressEnd,
+        onLongPressCancel: _onLongPressCancel,
+        child: ListTile(
+          leading: Stack(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.file(
+                  File(widget.photoPath),
+                  width: 56,
+                  height: 56,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+                ),
+              ),
+              if (hasMotion)
+                Positioned(
+                  bottom: 2,
+                  right: 2,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.6),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Icon(
+                      Icons.play_circle_fill,
+                      color: Colors.amber,
+                      size: 16,
+                    ),
+                  ),
+                ),
+              if (_isAnimating)
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.4),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.play_arrow, color: Colors.white, size: 24),
+                  ),
+                ),
+            ],
+          ),
+          title: Text('Memory ${widget.memory.id.substring(0, 8)}'),
+          subtitle: Text(
+            '${_formatDate(widget.memory.createdAt)} • ${widget.memory.audioDurationMs} ms audio${hasMotion ? ' • 📹 live' : ''}',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => BlocProvider(
+                  create: (_) => PlaybackBloc(
+                    audioPlayer: AudioPlayerService(),
+                    videoPlayer: VideoPlayerService(),
+                  )..add(PlaybackLoadMemory(widget.memory)),
+                  child: PlaybackScreenView(memory: widget.memory, basePath: widget.basePath),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -157,7 +279,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
 class PlaybackScreenView extends StatefulWidget {
   final Memory memory;
-  const PlaybackScreenView({super.key, required this.memory});
+  final String basePath;
+  const PlaybackScreenView({super.key, required this.memory, required this.basePath});
 
   @override
   State<PlaybackScreenView> createState() => _PlaybackScreenViewState();
@@ -181,10 +304,6 @@ class _PlaybackScreenViewState extends State<PlaybackScreenView> {
           final memory = state.memory;
           if (memory == null) return const Center(child: Text('Loading memory...'));
 
-          final basePath = _basePathSync();
-          final photoPath =
-              '$basePath/memories/${memory.id}/${memory.photoFileName}';
-
           return Column(
             children: [
               Expanded(
@@ -192,24 +311,16 @@ class _PlaybackScreenViewState extends State<PlaybackScreenView> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: Image.file(
-                          File(photoPath),
+                      if (state.isMemoryVideo && memory.videoFileName != null)
+                        SizedBox(
                           height: 300,
                           width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            height: 300,
-                            width: double.infinity,
-                            color: Colors.grey.shade200,
-                            child: const Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [Icon(Icons.broken_image, size: 48, color: Colors.grey)],
-                            ),
+                          child: VideoPlayer(
+                            context.read<PlaybackBloc>().videoPlayer.controller!,
                           ),
-                        ),
-                      ),
+                        )
+                      else
+                        _photoPreview(memory),
                       const SizedBox(height: 16),
                       Text(
                         'Created: ${_formatDate(memory.createdAt)}',
@@ -290,9 +401,26 @@ class _PlaybackScreenViewState extends State<PlaybackScreenView> {
     );
   }
 
-  String _basePathSync() {
-    // Fallback sync path; for production this should be resolved async.
-    return '/data/user/0/com.soundphoto.app/app_flutter';
+  Widget _photoPreview(Memory memory) {
+    final photoPath = '${widget.basePath}/memories/${memory.id}/${memory.photoFileName}';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: Image.file(
+        File(photoPath),
+        height: 300,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => Container(
+          height: 300,
+          width: double.infinity,
+          color: Colors.grey.shade200,
+          child: const Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [Icon(Icons.broken_image, size: 48, color: Colors.grey)],
+          ),
+        ),
+      ),
+    );
   }
 
   String _formatDate(DateTime date) {

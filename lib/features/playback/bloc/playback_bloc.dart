@@ -49,6 +49,9 @@ class PlaybackState extends Equatable {
   final Duration duration;
   final bool isVideo;
 
+  /// Convenience getter: true when the loaded memory has a video file.
+  bool get isMemoryVideo => isVideo;
+
   PlaybackState copyWith({
     Memory? memory,
     PlaybackStatus? status,
