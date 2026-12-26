@@ -46,7 +46,7 @@ jobs:
           import re
 
           patched = []
-          for build_file in Path.home().glob(".pub-cache/hosted/pub.dev/google_mlkit_*/android/build.gradle"):
+          for build_file in Path.home().glob(".pub-cache/hosted/pub.dev/*/android/build.gradle"):
               text = build_file.read_text()
               if re.search(r"^\s*namespace\s+", text, re.MULTILINE):
                   continue
