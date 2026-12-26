@@ -1,0 +1,77 @@
+name: Testing APK Release
+
+on:
+  push:
+    tags:
+      - "v*-testing"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Testing tag to publish, for example v1.3.0-testing"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build and Upload APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
+        id: release_apk
+        continue-on-error: true
+        run: flutter build apk --release
+
+      - name: Build Debug APK
+        if: steps.release_apk.outcome != 'success'
+        run: flutter build apk --debug
+
+      - name: Prepare APK
+        env:
+          TAG_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if [ -f build/app/outputs/flutter-apk/app-release.apk ]; then
+            cp build/app/outputs/flutter-apk/app-release.apk "sound-photo-app-${TAG_NAME}-release.apk"
+          else
+            cp build/app/outputs/flutter-apk/app-debug.apk "sound-photo-app-${TAG_NAME}-debug.apk"
+          fi
+
+      - name: Upload Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: testing-apk
+          path: sound-photo-app-*.apk
+
+      - name: Upload APK To Prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: Sound Photo App ${{ github.event.inputs.tag || github.ref_name }}
+          prerelease: true
+          files: sound-photo-app-*.apk
+          body: |
+            Testing prerelease APK.
+
+            Tags ending in `-testing` are for validation before publishing the final APK from `main`.
