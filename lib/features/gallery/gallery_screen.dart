@@ -170,9 +170,18 @@ class _GalleryMemoryTileState extends State<GalleryMemoryTile> {
     if (videoPath == null) return;
     try {
       await _videoPlayer.load(videoPath);
-      await _audioPlayer.load(widget.memory.audioPath(widget.basePath));
+      final audioPath = widget.memory.audioPath(widget.basePath);
+      if (audioPath != null && File(audioPath).existsSync()) {
+        try {
+          await _audioPlayer.load(audioPath);
+        } catch (_) {}
+      }
       await _videoPlayer.play();
-      await _audioPlayer.play();
+      if (audioPath != null && File(audioPath).existsSync()) {
+        try {
+          await _audioPlayer.play();
+        } catch (_) {}
+      }
     } catch (_) {
       // ignore playback errors in tile preview
     }
@@ -185,7 +194,6 @@ class _GalleryMemoryTileState extends State<GalleryMemoryTile> {
 
   @override
   Widget build(BuildContext context) {
-    final isDeleted = widget.memory.id.isEmpty;
     return Dismissible(
       key: ValueKey(widget.memory.id),
       background: Container(
@@ -302,31 +310,68 @@ class _PlaybackScreenViewState extends State<PlaybackScreenView> {
       body: BlocBuilder<PlaybackBloc, PlaybackState>(
         builder: (context, state) {
           final memory = state.memory;
-          if (memory == null) return const Center(child: Text('Loading memory...'));
+          if (memory == null) return const Center(child: CircularProgressIndicator());
+          if (state.status == PlaybackStatus.loading) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (state.status == PlaybackStatus.failure) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                    const SizedBox(height: 12),
+                    Text(state.errorMessage ?? 'Unable to play this memory',
+                        textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: () => context
+                          .read<PlaybackBloc>()
+                          .add(PlaybackLoadMemory(widget.memory)),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final bloc = context.read<PlaybackBloc>();
+          final maxMs = state.duration.inMilliseconds;
+          final valueMs = maxMs > 0
+              ? state.position.inMilliseconds.clamp(0, maxMs).toDouble()
+              : 0.0;
 
           return Column(
             children: [
               Expanded(
                 child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (state.isMemoryVideo && memory.videoFileName != null)
-                        SizedBox(
-                          height: 300,
-                          width: double.infinity,
-                          child: VideoPlayer(
-                            context.read<PlaybackBloc>().videoPlayer.controller!,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (state.isMemoryVideo)
+                          _videoPreview(bloc)
+                        else
+                          _photoPreview(memory),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Created: ${_formatDate(memory.createdAt)}',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                        if (state.isMemoryVideo && !state.hasAudio)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              'Live photo (video only, no audio)',
+                              style: TextStyle(color: Colors.grey.shade700),
+                            ),
                           ),
-                        )
-                      else
-                        _photoPreview(memory),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Created: ${_formatDate(memory.createdAt)}',
-                        style: TextStyle(color: Colors.grey.shade600),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -339,50 +384,41 @@ class _PlaybackScreenViewState extends State<PlaybackScreenView> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.replay_30),
-                          onPressed: state.status == PlaybackStatus.playing
-                              ? () => context.read<PlaybackBloc>().videoPlayer.seek(
-                                    state.position - const Duration(seconds: 3),
-                                  )
-                              : null,
-                          iconSize: 24,
+                          icon: const Icon(Icons.replay_10),
+                          onPressed: () => _seekBy(context, state, const Duration(seconds: -10)),
+                          iconSize: 28,
                         ),
                         IconButton(
                           icon: Icon(
                             state.status == PlaybackStatus.playing
-                                ? Icons.pause
-                                : Icons.play_arrow,
+                                ? Icons.pause_circle_filled
+                                : Icons.play_circle_fill,
                           ),
                           onPressed: state.status == PlaybackStatus.playing
                               ? () => context.read<PlaybackBloc>().add(PlaybackPausePressed())
                               : () => context.read<PlaybackBloc>().add(PlaybackPlayPressed()),
-                          iconSize: 40,
+                          iconSize: 56,
                           color: Theme.of(context).colorScheme.primary,
                         ),
                         IconButton(
-                          icon: const Icon(Icons.forward_30),
-                          onPressed: state.status == PlaybackStatus.playing
-                              ? () => context.read<PlaybackBloc>().videoPlayer.seek(
-                                    state.position + const Duration(seconds: 3),
-                                  )
-                              : null,
-                          iconSize: 24,
+                          icon: const Icon(Icons.forward_10),
+                          onPressed: () => _seekBy(context, state, const Duration(seconds: 10)),
+                          iconSize: 28,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 12),
                     Slider(
-                      value: state.position.inMilliseconds.toDouble().clamp(
-                            0,
-                            state.duration.inMilliseconds.toDouble(),
-                          ),
-                      onChanged: (value) {
-                        context.read<PlaybackBloc>().videoPlayer.seek(
-                              Duration(milliseconds: value.round()),
-                            );
-                      },
+                      value: valueMs,
                       min: 0,
-                      max: state.duration.inMilliseconds.toDouble(),
+                      max: (maxMs > 0 ? maxMs : 1).toDouble(),
+                      onChanged: maxMs > 0
+                          ? (value) => _seekTo(
+                                context,
+                                state,
+                                Duration(milliseconds: value.round()),
+                              )
+                          : null,
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -401,24 +437,85 @@ class _PlaybackScreenViewState extends State<PlaybackScreenView> {
     );
   }
 
-  Widget _photoPreview(Memory memory) {
-    final photoPath = '${widget.basePath}/memories/${memory.id}/${memory.photoFileName}';
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Image.file(
-        File(photoPath),
+  Widget _videoPreview(PlaybackBloc bloc) {
+    final controller = bloc.videoPlayer.controller;
+    if (controller == null || !controller.value.isInitialized) {
+      return Container(
         height: 300,
         width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Container(
-          height: 300,
-          width: double.infinity,
-          color: Colors.grey.shade200,
-          child: const Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [Icon(Icons.broken_image, size: 48, color: Colors.grey)],
-          ),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Colors.black12,
+          borderRadius: BorderRadius.circular(16),
         ),
+        child: const CircularProgressIndicator(),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: AspectRatio(
+        aspectRatio:
+            controller.value.aspectRatio == 0 ? 16 / 9 : controller.value.aspectRatio,
+        child: VideoPlayer(controller),
+      ),
+    );
+  }
+
+  Future<void> _seekTo(
+    BuildContext context,
+    PlaybackState state,
+    Duration position,
+  ) async {
+    final bloc = context.read<PlaybackBloc>();
+    if (state.isVideo) {
+      await bloc.videoPlayer.seek(position);
+      if (state.hasAudio) {
+        try {
+          await bloc.audioPlayer.seek(position);
+        } catch (_) {}
+      }
+    } else {
+      await bloc.audioPlayer.seek(position);
+    }
+  }
+
+  Future<void> _seekBy(
+    BuildContext context,
+    PlaybackState state,
+    Duration delta,
+  ) async {
+    final target = state.position + delta;
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (target > state.duration ? state.duration : target);
+    await _seekTo(context, state, clamped);
+  }
+
+  Widget _photoPreview(Memory memory) {
+    final photoPath = '${widget.basePath}/memories/${memory.id}/${memory.photoFileName}';
+    final file = File(photoPath);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: file.existsSync()
+          ? Image.file(
+              file,
+              height: 300,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => _brokenImage(),
+            )
+          : _brokenImage(),
+    );
+  }
+
+  Widget _brokenImage() {
+    return Container(
+      height: 300,
+      width: double.infinity,
+      color: Colors.grey.shade200,
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [Icon(Icons.broken_image, size: 48, color: Colors.grey)],
       ),
     );
   }

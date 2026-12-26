@@ -43,6 +43,10 @@ class QrGenerated extends ScanEvent {
   List<Object?> get props => [qrPath, qrPayload];
 }
 
+class ScanReset extends ScanEvent {
+  const ScanReset();
+}
+
 // ---------- State ----------
 
 class ScanState extends Equatable {
@@ -52,6 +56,7 @@ class ScanState extends Equatable {
     this.qrPath,
     this.qrPayload,
     this.failureMessage,
+    this.scannedPayload,
   });
 
   final ScanStatus status;
@@ -59,26 +64,33 @@ class ScanState extends Equatable {
   final String? qrPath;
   final String? qrPayload;
   final String? failureMessage;
+  final String? scannedPayload;
 
   ScanState copyWith({
     ScanStatus? status,
     Memory? memory,
+    bool clearMemory = false,
     String? qrPath,
     String? qrPayload,
     String? failureMessage,
     bool clearFailure = false,
+    String? scannedPayload,
+    bool clearScannedPayload = false,
   }) {
     return ScanState(
       status: status ?? this.status,
-      memory: memory ?? this.memory,
+      memory: clearMemory ? null : (memory ?? this.memory),
       qrPath: qrPath ?? this.qrPath,
       qrPayload: qrPayload ?? this.qrPayload,
       failureMessage: clearFailure ? null : (failureMessage ?? this.failureMessage),
+      scannedPayload:
+          clearScannedPayload ? null : (scannedPayload ?? this.scannedPayload),
     );
   }
 
   @override
-  List<Object?> get props => [status, memory, qrPath, qrPayload, failureMessage];
+  List<Object?> get props =>
+      [status, memory, qrPath, qrPayload, failureMessage, scannedPayload];
 }
 
 enum ScanStatus { initial, scanning, found, notFound, generating, failure }
@@ -93,6 +105,7 @@ class ScanBloc extends Bloc<ScanEvent, ScanState> {
     on<QrScanned>(_onQrScanned);
     on<ScanMemoryRequested>(_onScanMemoryRequested);
     on<GenerateQrRequested>(_onGenerateQrRequested);
+    on<ScanReset>(_onReset);
   }
 
   final MemoryRepository repository;
@@ -102,9 +115,21 @@ class ScanBloc extends Bloc<ScanEvent, ScanState> {
     QrScanned event,
     Emitter<ScanState> emit,
   ) async {
-    emit(state.copyWith(status: ScanStatus.found));
+    emit(state.copyWith(
+      status: ScanStatus.scanning,
+      scannedPayload: event.payload,
+      clearFailure: true,
+      clearMemory: true,
+    ));
     final id = _extractId(event.payload);
     add(ScanMemoryRequested(id));
+  }
+
+  Future<void> _onReset(
+    ScanReset event,
+    Emitter<ScanState> emit,
+  ) async {
+    emit(const ScanState());
   }
 
   Future<void> _onScanMemoryRequested(
@@ -114,7 +139,7 @@ class ScanBloc extends Bloc<ScanEvent, ScanState> {
     try {
       final memory = await repository.loadById(event.memoryId);
       if (memory == null) {
-        emit(state.copyWith(status: ScanStatus.notFound));
+        emit(state.copyWith(status: ScanStatus.notFound, clearMemory: true));
         return;
       }
       emit(state.copyWith(

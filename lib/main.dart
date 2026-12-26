@@ -63,26 +63,58 @@ class SoundPhotoApp extends StatelessWidget {
   }
 }
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+    _tabController.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    if (_tabController.index == 2 && !_tabController.indexIsChanging) {
+      context.read<GalleryBloc>().add(GalleryRefreshed());
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 3,
+    return BlocListener<CaptureBloc, CaptureState>(
+      listenWhen: (prev, curr) => prev.status != curr.status && curr.status == CaptureStatus.saved,
+      listener: (context, state) {
+        context.read<GalleryBloc>().add(GalleryRefreshed());
+      },
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Sound Photo'),
-          bottom: const TabBar(
-            tabs: [
+          bottom: TabBar(
+            controller: _tabController,
+            tabs: const [
               Tab(icon: Icon(Icons.camera_alt), text: 'Create'),
               Tab(icon: Icon(Icons.qr_code_scanner), text: 'Scan'),
               Tab(icon: Icon(Icons.photo_library), text: 'Gallery'),
             ],
           ),
         ),
-        body: const TabBarView(
-          children: [
+        body: TabBarView(
+          controller: _tabController,
+          children: const [
             CaptureScreen(),
             ScanScreen(),
             GalleryScreen(),
