@@ -75,7 +75,9 @@ class _InAppPhotoCaptureScreenState extends State<InAppPhotoCaptureScreen> {
 
   Future<void> _takePhoto() async {
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized || _taking) return;
+    if (controller == null || !controller.value.isInitialized || _taking) {
+      return;
+    }
     setState(() => _taking = true);
     try {
       final shot = await controller.takePicture();
@@ -91,9 +93,9 @@ class _InAppPhotoCaptureScreenState extends State<InAppPhotoCaptureScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _taking = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to take photo: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to take photo: $e')));
     }
   }
 
@@ -134,12 +136,20 @@ class _InAppPhotoCaptureScreenState extends State<InAppPhotoCaptureScreen> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
       return const Center(
-        child: Text('Camera unavailable', style: TextStyle(color: Colors.white)),
+        child: Text(
+          'Camera unavailable',
+          style: TextStyle(color: Colors.white),
+        ),
       );
     }
+    final rawAspectRatio = controller.value.aspectRatio;
+    final previewAspectRatio =
+        MediaQuery.orientationOf(context) == Orientation.portrait
+        ? 1 / rawAspectRatio
+        : rawAspectRatio;
     return Center(
       child: AspectRatio(
-        aspectRatio: controller.value.aspectRatio,
+        aspectRatio: previewAspectRatio,
         child: CameraPreview(controller),
       ),
     );

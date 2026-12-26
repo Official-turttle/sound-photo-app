@@ -22,7 +22,8 @@ class InAppVideoCaptureScreen extends StatefulWidget {
   final int maxSeconds;
 
   @override
-  State<InAppVideoCaptureScreen> createState() => _InAppVideoCaptureScreenState();
+  State<InAppVideoCaptureScreen> createState() =>
+      _InAppVideoCaptureScreenState();
 }
 
 class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
@@ -106,7 +107,13 @@ class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
 
   Future<void> _startRecording({bool auto = false}) async {
     final c = _controller;
-    if (c == null || !c.value.isInitialized || _recording || _saving || _startingRecording) return;
+    if (c == null ||
+        !c.value.isInitialized ||
+        _recording ||
+        _saving ||
+        _startingRecording) {
+      return;
+    }
     _startingRecording = true;
     try {
       try {
@@ -133,7 +140,9 @@ class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
     } catch (e) {
       if (!mounted) return;
       if (!auto) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to record: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to record: $e')));
       } else {
         // Don't block UI; user can still try shutter (we'll attempt again).
         debugPrint('Live pre-roll start failed: $e');
@@ -169,7 +178,11 @@ class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
         if (!mounted) return;
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Live video buffer not ready yet. Try again in a moment.')),
+          const SnackBar(
+            content: Text(
+              'Live video buffer not ready yet. Try again in a moment.',
+            ),
+          ),
         );
         return;
       }
@@ -187,11 +200,15 @@ class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
       await File(photo.path).copy(photoPath);
 
       if (!mounted) return;
-      Navigator.of(context).pop(LiveCaptureResult(photoPath: photoPath, videoPath: savedVideo.path));
+      Navigator.of(context).pop(
+        LiveCaptureResult(photoPath: photoPath, videoPath: savedVideo.path),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to capture: $e')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to capture: $e')));
     }
   }
 
@@ -232,19 +249,39 @@ class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
       );
     }
     if (_error != null) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white))));
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(_error!, style: const TextStyle(color: Colors.white)),
+        ),
+      );
     }
     final c = _controller;
     if (c == null || !c.value.isInitialized) {
-      return const Center(child: Text('Camera unavailable', style: TextStyle(color: Colors.white)));
+      return const Center(
+        child: Text(
+          'Camera unavailable',
+          style: TextStyle(color: Colors.white),
+        ),
+      );
     }
     final statusText = _recording
         ? 'LIVE  $_countdown'
         : (_startingRecording ? 'STARTING…' : 'READY');
+    final rawAspectRatio = c.value.aspectRatio;
+    final previewAspectRatio =
+        MediaQuery.orientationOf(context) == Orientation.portrait
+        ? 1 / rawAspectRatio
+        : rawAspectRatio;
     return Stack(
       fit: StackFit.expand,
       children: [
-        Center(child: AspectRatio(aspectRatio: c.value.aspectRatio, child: CameraPreview(c))),
+        Center(
+          child: AspectRatio(
+            aspectRatio: previewAspectRatio,
+            child: CameraPreview(c),
+          ),
+        ),
         Positioned(
           top: 24,
           left: 0,
@@ -252,7 +289,10 @@ class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
           child: Center(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(24),
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -267,7 +307,11 @@ class _InAppVideoCaptureScreenState extends State<InAppVideoCaptureScreen> {
                   const SizedBox(width: 10),
                   Text(
                     statusText,
-                    style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),

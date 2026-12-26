@@ -93,7 +93,10 @@ class _InAppQrScannerScreenState extends State<InAppQrScannerScreen> {
     _processing = true;
 
     try {
-      final inputImage = _inputImageFromCameraImage(image, _controller!.description);
+      final inputImage = _inputImageFromCameraImage(
+        image,
+        _controller!.description,
+      );
       if (inputImage == null) return;
       final barcodes = await _barcodeScanner.processImage(inputImage);
       if (barcodes.isNotEmpty && mounted) {
@@ -125,7 +128,7 @@ class _InAppQrScannerScreenState extends State<InAppQrScannerScreen> {
 
     final rotation =
         InputImageRotationValue.fromRawValue(camera.sensorOrientation) ??
-            InputImageRotation.rotation0deg;
+        InputImageRotation.rotation0deg;
 
     return InputImage.fromBytes(
       bytes: bytes,
@@ -186,6 +189,11 @@ class _InAppQrScannerScreenState extends State<InAppQrScannerScreen> {
     if (controller == null || !controller.value.isInitialized) {
       return const Center(child: Text('Camera unavailable'));
     }
+    final rawAspectRatio = controller.value.aspectRatio;
+    final previewAspectRatio =
+        MediaQuery.orientationOf(context) == Orientation.portrait
+        ? 1 / rawAspectRatio
+        : rawAspectRatio;
 
     return Stack(
       fit: StackFit.expand,
@@ -193,7 +201,7 @@ class _InAppQrScannerScreenState extends State<InAppQrScannerScreen> {
         Positioned.fill(
           child: Center(
             child: AspectRatio(
-              aspectRatio: controller.value.aspectRatio,
+              aspectRatio: previewAspectRatio,
               child: CameraPreview(controller),
             ),
           ),
