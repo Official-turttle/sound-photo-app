@@ -20,11 +20,14 @@ class PhotoService {
   ImagePicker get picker => _picker;
 
   /// Pick an image from the gallery.
+  ///
+  /// Uses the original file (no recompression/resizing) so Motion Photo
+  /// metadata/embedded video is preserved for detection/extraction.
   Future<PhotoResult?> pickFromGallery() async {
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
-      imageQuality: 85,
-      maxWidth: 1920,
+      // Important: do not set imageQuality/maxWidth here; recompression strips
+      // Android Motion Photo embedded video data.
     );
     if (picked == null) return null;
     return PhotoResult(path: picked.path, source: PhotoSource.gallery);
@@ -36,6 +39,7 @@ class PhotoService {
       source: ImageSource.camera,
       imageQuality: 85,
       maxWidth: 1920,
+      preferredCameraDevice: CameraDevice.front,
     );
     if (picked == null) return null;
     return PhotoResult(path: picked.path, source: PhotoSource.camera);

@@ -77,19 +77,19 @@ class LocalMemoryRepository implements MemoryRepository {
     // Copy audio only if a path was provided and file exists
     if (audioPath.isNotEmpty && await File(audioPath).exists()) {
       audioFileName = p.basename(audioPath);
-      await File(audioPath).copy(p.join(tmpDir.path, audioFileName!));
+      await File(audioPath).copy(p.join(tmpDir.path, audioFileName));
     }
 
     // Copy video if present
     if (videoPath != null && await File(videoPath).exists()) {
       videoFileName = p.basename(videoPath);
-      await File(videoPath).copy(p.join(tmpDir.path, videoFileName!));
+      await File(videoPath).copy(p.join(tmpDir.path, videoFileName));
     }
 
     // Copy QR image if present
     if (qrPath != null && await File(qrPath).exists()) {
       qrFileName = p.basename(qrPath);
-      await File(qrPath).copy(p.join(tmpDir.path, qrFileName!));
+      await File(qrPath).copy(p.join(tmpDir.path, qrFileName));
     }
 
     final now = DateTime.now();
@@ -97,7 +97,7 @@ class LocalMemoryRepository implements MemoryRepository {
       id: id,
       createdAt: now,
       photoFileName: photoFileName,
-      audioFileName: audioFileName ?? 'audio.m4a', // placeholder when no audio
+      audioFileName: audioFileName,
       videoFileName: videoFileName,
       audioDurationMs: audioDurationMs,
       schemaVersion: 1,
