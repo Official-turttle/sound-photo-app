@@ -10,8 +10,9 @@ plugins {
 
 android {
     namespace = "com.soundphoto.sound_photo_app"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    compileSdk = 36
+    // Pin NDK r28+ for 16 KB memory page size support on Android 15+ devices.
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -23,10 +24,17 @@ android {
         applicationId = "com.soundphoto.sound_photo_app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        minSdk = 24
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    packaging {
+        jniLibs {
+            // Keep modern packaging; required for 16 KB page-size compatible native libs.
+            useLegacyPackaging = false
+        }
     }
 
     signingConfigs {

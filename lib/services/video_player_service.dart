@@ -5,13 +5,12 @@ import 'package:video_player/video_player.dart';
 /// Wraps video_player for optional motion / live action playback.
 class VideoPlayerService {
   VideoPlayerController? _controller;
-  String? _currentPath;
 
   /// Expose the underlying controller for the VideoPlayer widget.
   VideoPlayerController? get controller => _controller;
 
   /// Whether a video is currently loaded.
-  bool get isLoaded => _controller != null;
+  bool get isLoaded => _controller != null && (_controller!.value.isInitialized);
 
   /// Whether the video is currently playing.
   bool get isPlaying => _controller?.value.isPlaying ?? false;
@@ -22,17 +21,21 @@ class VideoPlayerService {
   /// Total duration.
   Duration get duration => _controller?.value.duration ?? Duration.zero;
 
-  /// Load a video file from path.
+  /// Load a video file from path and wait for initialization.
   Future<void> load(String path) async {
     await dispose();
-    _currentPath = path;
-    _controller = VideoPlayerController.file(File(path))
-      ..initialize().then((_) {});
+    final controller = VideoPlayerController.file(File(path));
+    _controller = controller;
+    await controller.initialize();
+    await controller.setLooping(false);
   }
 
   /// Play video.
   Future<void> play() async {
-    await _controller?.play();
+    final c = _controller;
+    if (c == null) return;
+    if (!c.value.isInitialized) await c.initialize();
+    await c.play();
   }
 
   /// Pause video.
@@ -42,8 +45,10 @@ class VideoPlayerService {
 
   /// Stop video and reset.
   Future<void> stop() async {
-    await _controller?.pause();
-    await _controller?.seekTo(Duration.zero);
+    final c = _controller;
+    if (c == null) return;
+    await c.pause();
+    await c.seekTo(Duration.zero);
   }
 
   /// Seek to a position.
@@ -53,8 +58,8 @@ class VideoPlayerService {
 
   /// Dispose the controller.
   Future<void> dispose() async {
-    await _controller?.dispose();
+    final c = _controller;
     _controller = null;
-    _currentPath = null;
+    await c?.dispose();
   }
 }

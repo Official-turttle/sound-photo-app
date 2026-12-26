@@ -18,9 +18,15 @@ class AudioPlayerService {
   /// Stream of playback state changes.
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
 
+  /// Stream of playback position.
+  Stream<Duration> get positionStream => _player.positionStream;
+
+  /// Stream of duration changes.
+  Stream<Duration?> get durationStream => _player.durationStream;
+
   /// Load an audio file from path.
-  Future<void> load(String path) async {
-    await _player.setFilePath(path);
+  Future<Duration?> load(String path) async {
+    return _player.setFilePath(path);
   }
 
   /// Play (or resume) audio.
@@ -36,6 +42,7 @@ class AudioPlayerService {
   /// Stop audio and reset position.
   Future<void> stop() async {
     await _player.stop();
+    await _player.seek(Duration.zero);
   }
 
   /// Seek to a position.

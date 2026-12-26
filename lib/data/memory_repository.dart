@@ -67,26 +67,29 @@ class LocalMemoryRepository implements MemoryRepository {
     await tmpDir.create(recursive: true);
 
     final photoFileName = p.basename(photoPath);
-    final audioFileName = p.basename(audioPath);
+    String? audioFileName;
     String? videoFileName;
     String? qrFileName;
 
-    // Copy photo
+    // Copy photo (always required)
     await File(photoPath).copy(p.join(tmpDir.path, photoFileName));
 
-    // Copy audio
-    await File(audioPath).copy(p.join(tmpDir.path, audioFileName));
+    // Copy audio only if a path was provided and file exists
+    if (audioPath.isNotEmpty && await File(audioPath).exists()) {
+      audioFileName = p.basename(audioPath);
+      await File(audioPath).copy(p.join(tmpDir.path, audioFileName));
+    }
 
     // Copy video if present
     if (videoPath != null && await File(videoPath).exists()) {
       videoFileName = p.basename(videoPath);
-      await File(videoPath).copy(p.join(tmpDir.path, videoFileName!));
+      await File(videoPath).copy(p.join(tmpDir.path, videoFileName));
     }
 
     // Copy QR image if present
     if (qrPath != null && await File(qrPath).exists()) {
       qrFileName = p.basename(qrPath);
-      await File(qrPath).copy(p.join(tmpDir.path, qrFileName!));
+      await File(qrPath).copy(p.join(tmpDir.path, qrFileName));
     }
 
     final now = DateTime.now();
@@ -106,14 +109,10 @@ class LocalMemoryRepository implements MemoryRepository {
     final metaFile = File(p.join(tmpDir.path, 'meta.json'));
     await metaFile.writeAsString(jsonEncode(memory.toJson()));
 
-    // Validate: all required files exist and metadata decodes
+    // Validate: photo must exist and metadata must decode
     if (!await File(p.join(tmpDir.path, photoFileName)).exists()) {
       await tmpDir.delete(recursive: true);
       throw StateException('Photo file missing after save');
-    }
-    if (!await File(p.join(tmpDir.path, audioFileName)).exists()) {
-      await tmpDir.delete(recursive: true);
-      throw StateException('Audio file missing after save');
     }
     // Re-decode to confirm valid JSON
     Memory.fromJson(jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>);
