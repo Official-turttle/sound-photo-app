@@ -2,14 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 
 import '../../../data/memory.dart';
 import '../../../data/memory_repository.dart';
 import '../../../services/audio_recorder_service.dart';
+import '../../../services/motion_photo_service.dart';
 import '../../../services/photo_service.dart';
 import '../../../services/qr_generator_service.dart';
+import '../../../services/share_card_service.dart';
 
 // ---------- Events ----------
 
@@ -87,6 +91,8 @@ class CaptureState extends Equatable {
     this.memory,
     this.qrPath,
     this.qrPayload,
+    this.motionPhotoDetected = false,
+    this.shareCardPath,
   });
 
   final String? photoPath;
@@ -98,6 +104,8 @@ class CaptureState extends Equatable {
   final Memory? memory; // saved memory
   final String? qrPath; // generated QR image path
   final String? qrPayload; // QR payload string
+  final bool motionPhotoDetected;
+  final String? shareCardPath; // generated shareable image (photo + QR overlay)
 
   bool get hasPhoto => photoPath != null && photoPath!.isNotEmpty;
   bool get hasAudio => audioPath != null && audioPath!.isNotEmpty;
@@ -119,6 +127,8 @@ class CaptureState extends Equatable {
     Memory? memory,
     String? qrPath,
     String? qrPayload,
+    bool? motionPhotoDetected,
+    String? shareCardPath,
   }) {
     return CaptureState(
       photoPath: clearPhoto ? null : (photoPath ?? this.photoPath),
@@ -130,6 +140,8 @@ class CaptureState extends Equatable {
       memory: memory ?? this.memory,
       qrPath: qrPath ?? this.qrPath,
       qrPayload: qrPayload ?? this.qrPayload,
+      motionPhotoDetected: motionPhotoDetected ?? this.motionPhotoDetected,
+      shareCardPath: shareCardPath ?? this.shareCardPath,
     );
   }
 
@@ -144,6 +156,8 @@ class CaptureState extends Equatable {
         memory,
         qrPath,
         qrPayload,
+        motionPhotoDetected,
+        shareCardPath,
       ];
 }
 
@@ -159,13 +173,20 @@ enum CaptureStatus {
 
 // ---------- Bloc ----------
 
+
+
+String updatedPhotoFileName(Memory memory) => memory.photoFileName;
 class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
   CaptureBloc({
     required this.photoService,
     required this.audioRecorderService,
     required this.repository,
     required this.qrGenerator,
-  }) : super(const CaptureState()) {
+    MotionPhotoService? motionPhotoService,
+    ShareCardService? shareCardService,
+  })  : motionPhotoService = motionPhotoService ?? const MotionPhotoService(),
+        shareCardService = shareCardService ?? const ShareCardService(),
+        super(const CaptureState()) {
     on<PickPhotoPressed>(_onPickPhotoPressed);
     on<PhotoPicked>(_onPhotoPicked);
     on<PickVideoPressed>(_onPickVideoPressed);
@@ -181,6 +202,8 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
   final AudioRecorderService audioRecorderService;
   final MemoryRepository repository;
   final QrGeneratorService qrGenerator;
+  final MotionPhotoService motionPhotoService;
+  final ShareCardService shareCardService;
 
   Timer? _recordingTimer;
 
@@ -195,24 +218,56 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     Emitter<CaptureState> emit,
   ) async {
     emit(state.copyWith(status: CaptureStatus.selectingPhoto, clearFailure: true));
-    PhotoResult? result;
-    if (event.source == PhotoSource.camera) {
-      result = await photoService.takePhoto();
-    } else {
-      result = await photoService.pickFromGallery();
+    try {
+      PhotoResult? result;
+      if (event.source == PhotoSource.camera) {
+        result = await photoService.takePhoto();
+      } else {
+        result = await photoService.pickFromGallery();
+      }
+      if (result == null) {
+        emit(state.copyWith(
+          status: state.hasAudio || state.hasVideo ? CaptureStatus.ready : CaptureStatus.initial,
+        ));
+        return;
+      }
+      add(PhotoPicked(path: result.path));
+    } catch (e) {
+      emit(state.copyWith(
+        status: state.hasAudio || state.hasVideo ? CaptureStatus.ready : CaptureStatus.initial,
+        failureMessage: 'Could not pick photo: $e',
+      ));
     }
-    if (result == null) return;
-    add(PhotoPicked(path: result.path));
   }
 
   Future<void> _onPhotoPicked(
     PhotoPicked event,
     Emitter<CaptureState> emit,
   ) async {
+    String? extractedVideoPath;
+    var motionDetected = false;
+    String? extractionNote;
+
+    // Best-effort motion photo extraction (Android Motion Photos / JPEG+MP4).
+    try {
+      final result = await motionPhotoService.inspectAndExtract(event.path);
+      motionDetected = result.isMotionPhoto;
+      extractedVideoPath = result.videoPath;
+      if (motionDetected && extractedVideoPath == null) {
+        extractionNote =
+            'Motion photo detected, but the motion clip could not be extracted. Use the Video button to select the clip manually.';
+      }
+    } catch (_) {
+      extractionNote = 'Could not analyze the selected photo for motion content.';
+    }
+
+    final hasVideo = (extractedVideoPath != null && extractedVideoPath.isNotEmpty) || state.hasVideo;
     emit(state.copyWith(
       photoPath: event.path,
-      status: state.hasAudio || state.hasVideo ? CaptureStatus.ready : CaptureStatus.initial,
-      clearFailure: true,
+      videoPath: extractedVideoPath,
+      motionPhotoDetected: motionDetected,
+      status: state.hasAudio || hasVideo ? CaptureStatus.ready : CaptureStatus.initial,
+      failureMessage: extractionNote,
     ));
   }
 
@@ -221,9 +276,25 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
     Emitter<CaptureState> emit,
   ) async {
     emit(state.copyWith(status: CaptureStatus.selectingPhoto, clearFailure: true));
-    final picked = await photoService.pickVideo();
-    if (picked == null) return;
-    add(VideoPicked(path: picked.path));
+    try {
+      final picked = await photoService.pickVideo();
+      if (picked == null) {
+        emit(state.copyWith(
+          status: state.hasPhoto && (state.hasAudio || state.hasVideo)
+              ? CaptureStatus.ready
+              : CaptureStatus.initial,
+        ));
+        return;
+      }
+      add(VideoPicked(path: picked.path));
+    } catch (e) {
+      emit(state.copyWith(
+        status: state.hasPhoto && (state.hasAudio || state.hasVideo)
+            ? CaptureStatus.ready
+            : CaptureStatus.initial,
+        failureMessage: 'Could not pick video: $e',
+      ));
+    }
   }
 
   Future<void> _onVideoPicked(
@@ -338,11 +409,22 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
         outputDir: memoryDir.path,
       );
 
-      // Update the memory record with QR info (rewrite meta.json)
+      // Generate a shareable photo card with embedded QR (for printing/sharing/scanning).
+      final shareCardFileName = 'share_${memory.id}.png';
+      final shareCardPath = p.join(memoryDir.path, shareCardFileName);
+      await shareCardService.generate(
+        photoPath: p.join(memoryDir.path, memory.photoFileName),
+        qrPath: qrPath,
+        outputPath: shareCardPath,
+        showLiveBadge: state.hasVideo || memory.videoFileName != null,
+      );
+
+      // Update the memory record with QR + share card info (rewrite meta.json)
       final metaFile = File('${memoryDir.path}/meta.json');
       final updated = memory.copyWith(
         qrPayload: qrPayload,
         qrFileName: qrFileName,
+        shareCardFileName: shareCardFileName,
       );
       await metaFile.writeAsString(jsonEncode(updated.toJson()));
 
@@ -351,6 +433,7 @@ class CaptureBloc extends Bloc<CaptureEvent, CaptureState> {
         memory: updated,
         qrPath: qrPath,
         qrPayload: qrPayload,
+        shareCardPath: shareCardPath,
       ));
     } catch (e) {
       emit(state.copyWith(
