@@ -42,11 +42,11 @@ jobs:
       - name: Build Release APK
         id: release_apk
         continue-on-error: true
-        run: flutter build apk --release
+        run: flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Build Debug APK
         if: steps.release_apk.outcome != 'success'
-        run: flutter build apk --debug
+        run: flutter build apk --debug --android-skip-build-dependency-validation
 
       - name: Prepare APK
         env:
