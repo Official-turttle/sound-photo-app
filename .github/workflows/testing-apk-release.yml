@@ -39,6 +39,41 @@ jobs:
       - name: Install Dependencies
         run: flutter pub get
 
+      - name: Patch Legacy Android Plugin Namespaces
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          patched = []
+          for build_file in Path.home().glob(".pub-cache/hosted/pub.dev/google_mlkit_*/android/build.gradle"):
+              text = build_file.read_text()
+              if re.search(r"^\s*namespace\s+", text, re.MULTILINE):
+                  continue
+
+              manifest_file = build_file.parent / "src/main/AndroidManifest.xml"
+              manifest_text = manifest_file.read_text() if manifest_file.exists() else ""
+              match = re.search(r'package\s*=\s*"([^"]+)"', manifest_text)
+              if not match:
+                  raise SystemExit(f"No Android namespace package found for {build_file}")
+
+              namespace = match.group(1)
+              text = re.sub(
+                  r"android\s*\{",
+                  f'android {{\n    namespace "{namespace}"',
+                  text,
+                  count=1,
+              )
+              build_file.write_text(text)
+              patched.append(f"{build_file}: {namespace}")
+
+          if patched:
+              print("Patched Android namespaces:")
+              print("\n".join(patched))
+          else:
+              print("No legacy Android plugin namespaces needed patching.")
+          PY
+
       - name: Build Release APK
         id: release_apk
         continue-on-error: true
