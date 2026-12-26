@@ -102,7 +102,7 @@ class _InAppPhotoCaptureScreenState extends State<InAppPhotoCaptureScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('Take Photo (Front Camera)'),
+        title: const Text('Take Photo (Rear Camera)'),
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
       ),

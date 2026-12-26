@@ -190,7 +190,14 @@ class _InAppQrScannerScreenState extends State<InAppQrScannerScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        CameraPreview(controller),
+        Positioned.fill(
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: controller.value.aspectRatio,
+              child: CameraPreview(controller),
+            ),
+          ),
+        ),
         Center(
           child: Container(
             width: 240,

@@ -39,7 +39,7 @@ class PhotoService {
       source: ImageSource.camera,
       imageQuality: 85,
       maxWidth: 1920,
-      preferredCameraDevice: CameraDevice.front,
+      preferredCameraDevice: CameraDevice.rear,
     );
     if (picked == null) return null;
     return PhotoResult(path: picked.path, source: PhotoSource.camera);

@@ -22,7 +22,7 @@ class QrScannerService {
       final picked = await picker.pickImage(
         source: ImageSource.camera,
         imageQuality: 85,
-        preferredCameraDevice: CameraDevice.front,
+        preferredCameraDevice: CameraDevice.rear,
       );
       return await detectQrFromFileAsync(picked?.path);
     } on Exception catch (_) {
